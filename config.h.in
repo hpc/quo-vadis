@@ -49,6 +49,9 @@
 /** Set by find_package(OpenMP) */
 #cmakedefine OPENMP_FOUND
 
+/** Set if the shared-memory barrier can be built (see QVCheckShmBarrier). */
+#cmakedefine QVI_HAVE_SHM_BARRIER 1
+
 #cmakedefine HAVE_ERRNO_H 1
 #cmakedefine HAVE_INTTYPES_H 1
 #cmakedefine HAVE_LIMITS_H 1

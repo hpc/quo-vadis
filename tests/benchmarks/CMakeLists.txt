@@ -156,6 +156,58 @@ if(MPI_FOUND)
     )
 
     ############################################################################
+    # qv_barrier benchmark: latency, wake latency, waiter noise, and the
+    # slowdown that waiting ranks cause to a busy rank on the same CPU. Run it
+    # from a Release build with all ranks on one node.
+    add_executable(
+        qvb-barrier
+        qvb.h
+        qvb-barrier.c
+    )
+
+    target_link_libraries(
+        qvb-barrier
+        common-test-utils
+        quo-vadis
+        quo-vadis-mpi
+    )
+
+    target_include_directories(
+        qvb-barrier
+        PRIVATE
+          ${CMAKE_CURRENT_SOURCE_DIR}/..
+    )
+
+    # Use the C linker to test for C/C++ linkage problems.
+    set_target_properties(
+        qvb-barrier
+        PROPERTIES LINKER_LANGUAGE C
+    )
+
+    # Smoke test: a short run with two ranks that only checks the benchmark runs
+    # to the end. (With one rank, only the latency test runs.)
+    add_test(
+        NAME
+          bench-mpi-barrier
+        COMMAND
+          bash -c "QV_DAEMON=$<TARGET_FILE:quo-vadisd> \
+          QVB_ITERS=2 \
+          ${CMAKE_SOURCE_DIR}/tests/run-dtest.sh \
+          ${MPIEXEC_EXECUTABLE} \
+          ${MPIEXEC_NUMPROC_FLAG} 2 \
+          ${CMAKE_CURRENT_BINARY_DIR}/qvb-barrier"
+        WORKING_DIRECTORY
+          ${CMAKE_BINARY_DIR}/tests
+    )
+
+    set_tests_properties(
+        bench-mpi-barrier
+        PROPERTIES
+          TIMEOUT 120
+          LABELS "benchmark;mpi"
+    )
+
+    ############################################################################
     # MPI message-rate (throughput vs. concurrency) benchmark. Each MPI rank is
     # an independent client of quo-vadisd, so the number of concurrent clients
     # is the launcher-chosen communicator size (`mpiexec -n N`). It measures the

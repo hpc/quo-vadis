@@ -44,6 +44,19 @@ private:
     int m_size = 0;
     /** Communicator rank. */
     int m_rank = 0;
+    /** Set-up and state of the shared-memory barrier (see qvi-mpi.cc). */
+    struct barrier_state;
+    /**
+     * Barrier state. Copies of this object share it, because they stand for
+     * the same communicator.
+     */
+    std::shared_ptr<barrier_state> m_barrier;
+    /** Returns a new, empty barrier state. Defined in qvi-mpi.cc. */
+    static std::shared_ptr<barrier_state>
+    s_barrier_state_new(void);
+    /** Performs a low-noise barrier across the communicator. */
+    int
+    barrier(void) const;
 public:
     /** Constructor. */
     qvi_mpi_comm(void) = default;
@@ -70,6 +83,8 @@ public:
         if (qvi_unlikely(rc != MPI_SUCCESS)) {
             throw qvi_runtime_error(QV_ERR_MPI);
         }
+        // Cheap. The shared memory is set up at the first barrier.
+        m_barrier = s_barrier_state_new();
     }
     /** Destructor. */
     ~qvi_mpi_comm(void) = default;
@@ -110,7 +125,7 @@ struct qvi_mpi_group {
     /** Returns the PIDs of all the group members. */
     std::vector<pid_t>
     pids(void) const;
-    /** Performs a low-noise, high-latency barrier. */
+    /** Performs a low-noise barrier. */
     int
     barrier(void) const;
     /** Gathers bbuffs. */
