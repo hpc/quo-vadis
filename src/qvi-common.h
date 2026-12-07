@@ -47,6 +47,7 @@
 #ifdef __cplusplus
 #include "qvi-log.h"
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <csignal>
 #include <filesystem>

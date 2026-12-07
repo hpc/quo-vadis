@@ -127,6 +127,7 @@ if(MPI_FOUND)
         quo-vadis-core
         ${MPI_C_LIBRARIES}
         ${MPI_CXX_LIBRARIES}
+        ${QVI_SHM_LIBRARIES}
     )
 
     install(

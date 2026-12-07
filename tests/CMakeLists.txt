@@ -207,6 +207,17 @@ if(MPI_FOUND)
     )
 
     add_executable(
+        test-mpi-barrier
+        test-mpi-barrier.c
+    )
+
+    target_link_libraries(
+        test-mpi-barrier
+        common-test-utils
+        quo-vadis-mpi
+    )
+
+    add_executable(
         test-mpi-double-split
         test-mpi-double-split.c
     )
@@ -279,6 +290,7 @@ if(MPI_FOUND)
         test-mpi-init
         test-mpi-api
         test-mpi-scopes
+        test-mpi-barrier
         test-mpi-double-split
         test-mpi-split-auto
         test-pthread-split
@@ -325,6 +337,32 @@ if(MPI_FOUND)
           ${CMAKE_CURRENT_BINARY_DIR}/test-mpi-scopes"
     )
 
+    # The barrier takes a shared-memory path only with more than one rank, so
+    # run it with two ranks. Do not use more: CI runners can have two slots, and
+    # Open MPI refuses to start more ranks than slots. The fallback run makes
+    # one rank unable to set up the shared memory.
+    add_test(
+        NAME
+          mpi-barrier
+        COMMAND
+          bash -c "QV_DAEMON=$<TARGET_FILE:quo-vadisd> \
+          ${CMAKE_SOURCE_DIR}/tests/run-dtest.sh \
+          ${MPIEXEC_EXECUTABLE} \
+          ${MPIEXEC_NUMPROC_FLAG} 2 \
+          ${CMAKE_CURRENT_BINARY_DIR}/test-mpi-barrier"
+    )
+
+    add_test(
+        NAME
+          mpi-barrier-fallback
+        COMMAND
+          bash -c "QV_DAEMON=$<TARGET_FILE:quo-vadisd> \
+          ${CMAKE_SOURCE_DIR}/tests/run-dtest.sh \
+          ${MPIEXEC_EXECUTABLE} \
+          ${MPIEXEC_NUMPROC_FLAG} 2 \
+          ${CMAKE_CURRENT_BINARY_DIR}/test-mpi-barrier --fallback"
+    )
+
     add_test(
         NAME
           mpi-dev-split
@@ -354,6 +392,8 @@ if(MPI_FOUND)
         mpi-api
         mpi-init
         mpi-scopes
+        mpi-barrier
+        mpi-barrier-fallback
         mpi-dev-split
         mpi-split-auto
         PROPERTIES

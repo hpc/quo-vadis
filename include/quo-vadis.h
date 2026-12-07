@@ -383,6 +383,9 @@ qv_dev_id(
 /**
  * Synchronizes all members of the provided scope's group.
  *
+ * With an MPI scope, a task that waits in this barrier sleeps and uses almost
+ * no CPU time, so the other tasks on the node can use its hardware resources.
+ *
  * @param[in] scope The scope whose group participates in the barrier. All
  * members of the group must call this function because it blocks until every
  * member has arrived.

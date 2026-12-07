@@ -174,6 +174,9 @@ include(cmake/QVCoverage.cmake)
 # Check include files
 include(cmake/QVCheckIncludes.cmake)
 
+# Check what the shared-memory barrier needs
+include(cmake/QVCheckShmBarrier.cmake)
+
 # Determine L1 data cache line size
 include(cmake/QVCheckCacheLineSize.cmake)
 

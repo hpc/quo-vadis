@@ -116,6 +116,22 @@ overridden with the `QVB_ITERS` environment variable:
 QVB_ITERS=1000 ctest -R bench-process -V
 ```
 
+The barrier benchmark (`qvb-barrier`) measures `qv_barrier` on an MPI scope:
+latency, wake latency when one rank arrives late, the CPU time that waiting
+ranks use, and the slowdown that waiting ranks cause to a busy rank on the same
+CPU. Run it with at least two ranks, all on one node:
+```shell
+mpiexec -n 6 ./build/tests/benchmarks/qvb-barrier
+```
+Two more environment variables select what it runs. `QVB_BARRIER_TESTS` is a
+comma-separated list of `latency`, `wake`, `setup`, `noise`, and
+`interference` (default: all). `QVB_BARRIER_WAKE_MS` is a comma-separated list
+of the delays in milliseconds for the wake test (default: `1,5,50`).
+```shell
+QVB_BARRIER_TESTS=latency,wake QVB_BARRIER_WAKE_MS=1,20 \
+    mpiexec -n 6 ./build/tests/benchmarks/qvb-barrier
+```
+
 Only performance numbers from `Release` builds should be cited. In-repo builds
 default to `Debug` with developer flags enabled, which are not representative of
 real-world performance; configure a `Release` build before collecting numbers to
