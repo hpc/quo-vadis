@@ -16,6 +16,10 @@
  * barrier that mixes up one round with the next. All ranks must run on one
  * node because the check compares CLOCK_MONOTONIC values of different ranks.
  *
+ * It also checks that ranks that wait in the first barrier of a new subscope
+ * use little CPU time while one rank is late. The first barrier does the set-up,
+ * and a set-up that polls in a blocking MPI call keeps the waiting ranks busy.
+ *
  * With the option --fallback, the last rank cannot open a file during the first
  * barrier of the subscope. The shared-memory barrier cannot be set up then, so
  * all members of the subscope must use the MPI-only barrier and still leave
@@ -80,6 +84,51 @@ first_barrier(
     if (limited) {
         ctu_assert(setrlimit(RLIMIT_NOFILE, &saved) == 0, "reset failed");
     }
+}
+
+/** Returns the CPU time that the process has used, in nanoseconds. */
+static uint64_t
+cpu_ns(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
+}
+
+/**
+ * Runs the first barrier of a new scope while rank zero is late. The other
+ * ranks must sleep while they wait. They may use at most a fifth of the wait as
+ * CPU time. A rank that polls uses all of it.
+ */
+static void
+check_first_barrier_cpu(
+    qv_scope_t *base,
+    int rank,
+    int size
+) {
+    static const uint64_t late_us = 300000;
+    qv_scope_t *sub = NULL;
+    // One group that has every rank.
+    ctu_check(qv_split(base, 1, 0, &sub));
+    const uint64_t wall0 = now_ns();
+    const uint64_t cpu0 = cpu_ns();
+    if (rank == 0) sleep_us(late_us);
+    ctu_check(qv_barrier(sub));
+    const uint64_t wall = now_ns() - wall0;
+    const uint64_t cpu = cpu_ns() - cpu0;
+    if (rank != 0) {
+        ctu_assert(
+            wall >= late_us * 1000ULL,
+            "rank %d left the first barrier before rank 0 entered", rank
+        );
+        ctu_assert(
+            cpu * 5 <= wall,
+            "rank %d of %d used %lu ms of CPU time in %lu ms of waiting",
+            rank, size, (unsigned long)(cpu / 1000000ULL),
+            (unsigned long)(wall / 1000000ULL)
+        );
+    }
+    ctu_check(qv_free(sub));
 }
 
 /**
@@ -161,6 +210,9 @@ main(
     first_barrier(sub, wrank, wsize, fallback);
     check_rounds(sub, sub_comm, nlate, true, "subscope, late ranks");
     check_rounds(sub, sub_comm, nfast, false, "subscope, back to back");
+
+    // Waiting in the first barrier of a new scope must not use the CPU.
+    if (!fallback && wsize > 1) check_first_barrier_cpu(base, wrank, wsize);
 
     // Interleave the two to check that the barriers do not share state.
     for (int i = 0; i < (fallback ? 3 : 500); ++i) {
