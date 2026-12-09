@@ -397,7 +397,14 @@ qvi_mpi_comm::barrier(void) const
         // The first call sets up the shared memory. All members of the
         // communicator call barrier() together, so this is collective.
         if (qvi_unlikely(bs->m_mode == barrier_state::mode_t::uninit)) {
-            const int rc = bs->m_init(m_mpi_comm, m_rank);
+            // The set-up uses blocking MPI collectives, and a blocking MPI call
+            // polls at full speed. A member that arrives early would then use
+            // its CPU for as long as the last member is away, which can be the
+            // whole of a long compute phase. Let all members arrive in the
+            // sleepy barrier first. The collectives then finish at once.
+            int rc = sleepy_node_barrier(m_mpi_comm);
+            if (qvi_unlikely(rc != QV_SUCCESS)) return rc;
+            rc = bs->m_init(m_mpi_comm, m_rank);
             if (qvi_unlikely(rc != QV_SUCCESS)) return rc;
         }
         if (qvi_likely(bs->m_mode == barrier_state::mode_t::shm)) {
