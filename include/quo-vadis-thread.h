@@ -48,6 +48,12 @@ extern "C" {
  * qv_thread_split() is called once and produces all k subscopes at once, one
  * per prospective thread.
  *
+ * The pieces are per process. The call involves only the calling process and
+ * its resources. It does not involve other processes or other nodes. The group
+ * of a thread subscope has no size, no rank, and no barrier. Do not call
+ * qv_group_size(), qv_group_rank(), or qv_barrier() with a thread subscope.
+ * See "Groups, nodes, and numbering" in quo-vadis.h.
+ *
  * @param[in] scope The scope to split.
  *
  * @param[in] npieces The number of pieces to split the scope into.
@@ -88,7 +94,12 @@ qv_thread_split(
  * qv_thread_split_at() is called once and produces all k subscopes at once,
  * one per prospective thread. It is to qv_thread_split() what qv_split_at() is
  * to qv_split(): the number of pieces is determined by the number of hardware
- * objects of the given type rather than by an explicit npieces count.
+ * objects of the given type rather than by an explicit npieces count. The
+ * count is for the node of the caller.
+ *
+ * The pieces are per process. The call involves only the calling process and
+ * its resources. The group of a thread subscope has no size, no rank, and no
+ * barrier. See qv_thread_split().
  *
  * @param[in] scope The scope to split.
  *
