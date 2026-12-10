@@ -24,10 +24,12 @@ struct qvi_group_mpi : public qvi_group {
 protected:
     /** Task associated with this group. */
     qvi_task m_task;
-    /** Points to the base MPI context information. */
-    qvi_mpi *m_mpi = nullptr;
-    /** Indicates whether I created the MPI context. */
-    bool m_created_mpi_ctx = false;
+    /**
+     * The base MPI context information. All groups of a scope tree share it.
+     * It owns the communicators of all of these groups, so it lives until the
+     * last of them is freed, regardless of the order of the frees.
+     */
+    std::shared_ptr<qvi_mpi> m_mpi;
     /** Underlying group instance. */
     qvi_mpi_group m_mpi_group;
 public:
@@ -38,10 +40,10 @@ public:
         qv_scope_flags_t flags,
         MPI_Comm comm
     );
-    /** Constructor. */
+    /** Constructor. Shares the provided MPI context. */
     qvi_group_mpi(
         qv_scope_flags_t flags,
-        qvi_mpi *mpi_ctx
+        const std::shared_ptr<qvi_mpi> &mpi_ctx
     );
     /** Destructor. */
     virtual ~qvi_group_mpi(void);

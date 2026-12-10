@@ -20,9 +20,8 @@ qvi_group_mpi::qvi_group_mpi(
     qv_scope_flags_t flags,
     MPI_Comm comm
 ) : qvi_group(flags)
-  , m_created_mpi_ctx(true)
+  , m_mpi(std::make_shared<qvi_mpi>(comm))
 {
-    m_mpi = new qvi_mpi(comm);
     // Finish task initialization after we finish MPI initialization because
     // the server daemon may have been started during qvi_mpi_init().
     const int rc = m_task.connect_to_server(m_flags);
@@ -31,20 +30,17 @@ qvi_group_mpi::qvi_group_mpi(
 
 qvi_group_mpi::qvi_group_mpi(
     qv_scope_flags_t flags,
-    qvi_mpi *mpi_ctx
+    const std::shared_ptr<qvi_mpi> &mpi_ctx
 ) : qvi_group(flags)
+  , m_mpi(mpi_ctx)
 {
-    if (qvi_unlikely(!mpi_ctx)) throw qvi_runtime_error(QV_ERR_INTERNAL);
-    m_mpi = mpi_ctx;
+    if (qvi_unlikely(!m_mpi)) throw qvi_runtime_error(QV_ERR_INTERNAL);
 
     const int rc = m_task.connect_to_server(flags);
     if (qvi_unlikely(rc != QV_SUCCESS)) throw qvi_runtime_error(rc);
 }
 
-qvi_group_mpi::~qvi_group_mpi(void)
-{
-    if (m_created_mpi_ctx) qvi_delete(&m_mpi);
-}
+qvi_group_mpi::~qvi_group_mpi(void) = default;
 
 int
 qvi_group_mpi::make_intrinsic(
