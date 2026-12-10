@@ -285,6 +285,17 @@ if(MPI_FOUND)
         quo-vadis-mpi
     )
 
+    add_executable(
+        test-mpi-free-order
+        test-mpi-free-order.c
+    )
+
+    target_link_libraries(
+        test-mpi-free-order
+        common-test-utils
+        quo-vadis-mpi
+    )
+
     # Use the C linker to test for C/C++ linkage problems.
     set_target_properties(
         test-mpi-init
@@ -297,6 +308,7 @@ if(MPI_FOUND)
         test-progress-thread
         test-mpi-scope-create
         test-mpi-dev-split
+        test-mpi-free-order
         PROPERTIES LINKER_LANGUAGE C
     )
 
@@ -387,6 +399,18 @@ if(MPI_FOUND)
           ${CMAKE_CURRENT_BINARY_DIR}/test-mpi-split-auto"
     )
 
+    add_test(
+        NAME
+          mpi-free-order
+        COMMAND
+          bash -c "QV_DAEMON=$<TARGET_FILE:quo-vadisd> \
+          ${CMAKE_SOURCE_DIR}/tests/run-dtest.sh \
+          ${MPIEXEC_EXECUTABLE} \
+          ${MPIEXEC_NUMPROC_FLAG} \
+          ${MPIEXEC_MAX_NUMPROCS} \
+          ${CMAKE_CURRENT_BINARY_DIR}/test-mpi-free-order"
+    )
+
     # Set mpi test properties.
     set_tests_properties(
         mpi-api
@@ -396,6 +420,7 @@ if(MPI_FOUND)
         mpi-barrier-fallback
         mpi-dev-split
         mpi-split-auto
+        mpi-free-order
         PROPERTIES
           TIMEOUT 60
           LABELS "mpi"
