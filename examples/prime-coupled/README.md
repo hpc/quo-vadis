@@ -83,11 +83,8 @@ The `qv` modes need a running `quo-vadisd`. Start a daemon and point the
 program at it:
 
 ```shell
-# Start the daemon in the foreground on a chosen port.
-quo-vadisd --no-daemonize --port 55999 &
-
-# Tell the program which port to use.
 export QV_PORT=55999
+quo-vadisd
 ```
 
 ### Examples
