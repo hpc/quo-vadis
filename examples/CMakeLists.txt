@@ -30,4 +30,6 @@ if(MPI_FOUND)
     )
 endif()
 
+add_subdirectory(prime-coupled)
+
 # vim: ts=4 sts=4 sw=4 expandtab
