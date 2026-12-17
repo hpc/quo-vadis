@@ -187,14 +187,14 @@ zsock_send_bbuff(
 ) {
     const int buff_size = bbuff->size();
     *bsent = zmq_send(zsock, bbuff->data(), buff_size, 0);
+    const int eno = errno;
+    // zmq_send() copies the data, so free the buffer on every path. This
+    // function takes ownership of bbuff.
+    qvi_delete(&bbuff);
     if (qvi_unlikely(*bsent != buff_size)) {
-        const int eno = errno;
         zerr_msg("zmq_send() truncated", eno);
         return QV_ERR_RPC;
     }
-    // We are responsible for freeing the buffer after ZMQ has
-    // taken ownership of its contents after zmq_send() returns.
-    qvi_delete(&bbuff);
     return QV_SUCCESS;
 }
 
