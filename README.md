@@ -143,6 +143,10 @@ cmake -DCMAKE_BUILD_TYPE=Release ..
 ## Environment Variables
 ```shell
 QV_PORT # The port number used for client/server communication.
+QV_DISCOVERY_TIMEOUT # Seconds a client waits to find a running daemon (default 5).
+                     # A value <= 0 waits forever (use with care).
+QV_RPC_TIMEOUT # Seconds a client waits for each daemon reply (default 20).
+               # A value <= 0 waits forever (use with care).
 QV_TMPDIR # Directory used for temporary files.
 QV_VEXCEPT # When set to any value provides verbose exception output.
 QV_VMAP # When set to any value provides verbose mapping output.

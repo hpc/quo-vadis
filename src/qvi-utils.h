@@ -232,6 +232,35 @@ int
 qvi_port_from_env(void);
 
 /**
+ * Gets the RPC reply timeout from QV_RPC_TIMEOUT, in milliseconds. The variable
+ * holds an integer number of seconds. If it is not set, the default timeout is
+ * used. A value <= 0 sets timeout_ms to -1 (no timeout).
+ *
+ * @param[out] timeout_ms The timeout in milliseconds, or -1 for no timeout.
+ *
+ * @retval QV_SUCCESS if the operation completed successfully.
+ * @retval QV_ERR_ENV if the value is not a valid integer or is too large.
+ */
+int
+qvi_rpc_timeout_from_env(
+    int &timeout_ms
+);
+
+/**
+ * Gets the daemon discovery timeout from QV_DISCOVERY_TIMEOUT, in
+ * milliseconds. The rules are the same as for qvi_rpc_timeout_from_env().
+ *
+ * @param[out] timeout_ms The timeout in milliseconds, or -1 for no timeout.
+ *
+ * @retval QV_SUCCESS if the operation completed successfully.
+ * @retval QV_ERR_ENV if the value is not a valid integer or is too large.
+ */
+int
+qvi_discovery_timeout_from_env(
+    int &timeout_ms
+);
+
+/**
  * Cantor pairing function.
  */
 uint64_t
@@ -240,9 +269,18 @@ qvi_cantor_pairing(
     uint_t b
 );
 
+/**
+ * Looks for a running daemon. If portno is QVI_PORT_UNSET, any daemon matches
+ * and portno is set to its port. Otherwise, only a daemon on portno matches.
+ * Retries until a daemon is found or timeout_ms expires. A timeout_ms of 0
+ * makes one attempt. A timeout_ms < 0 retries until a daemon is found.
+ *
+ * @retval QV_SUCCESS if a matching daemon was found.
+ * @retval QV_ERR_NOT_FOUND if no matching daemon was found in time.
+ */
 int
 qvi_session_discover(
-    uint_t max_timeout_in_ms,
+    int timeout_ms,
     int &portno
 );
 

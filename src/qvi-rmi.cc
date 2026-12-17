@@ -305,13 +305,43 @@ rpc_unpack(
     );
 }
 
+/**
+ * Returns the message for a malformed timeout environment variable.
+ */
+static std::string
+timeout_env_ers(
+    const std::string &varname
+) {
+    const cstr_t tos = getenv(varname.c_str());
+    return qvi_sbanner(
+        "Invalid value for " + varname + ": '" +
+        std::string(tos ? tos : "") + "'. Set it to an integer "
+        "number of seconds (<= 0 disables the timeout, max " +
+        std::to_string(INT_MAX / 1000) + ").", qvi_maxolen
+    );
+}
+
 qvi_rmi_client::~qvi_rmi_client(void)
 {
-    // Make sure we can safely call zmq_ctx_destroy(). Otherwise it will hang.
-    if (m_connected) {
-        zsocket_close(m_zsock);
-        zctx_destroy(&m_zctx);
+    // After a failed connect or an RPC that got no reply, a request can stay
+    // queued. With the default (infinite) linger, zmq_ctx_destroy() then
+    // hangs. In that case, discard pending messages so that we can release
+    // the socket and context. On a healthy connection keep the default
+    // linger, so that queued requests (e.g., a shutdown message) are sent.
+    if (m_zsock && (!m_connected || m_rpc_failed)) {
+        const int linger = 0;
+        const int zrc = zmq_setsockopt(
+            m_zsock, ZMQ_LINGER, &linger, sizeof(linger)
+        );
+        if (qvi_unlikely(zrc != 0)) {
+            const int eno = errno;
+            zwrn_msg("zmq_setsockopt(ZMQ_LINGER) failed", eno);
+        }
     }
+    // Both calls are safe with null handles.
+    zsocket_close(m_zsock);
+    m_zsock = nullptr;
+    zctx_destroy(&m_zctx);
 }
 
 qvi_hwloc &
@@ -335,19 +365,34 @@ qvi_rmi_client::discover(
     static std::mutex s_mutex;
     static bool s_have_port = false;
     static int s_cached_port = QVI_PORT_UNSET;
+    // Counts failed discovery attempts. A thread that waits for the lock while
+    // another thread's attempt fails returns that result and does not wait
+    // again. Without this, N threads would wait N times the timeout. Later
+    // calls still make a new attempt.
+    static std::atomic<uint64_t> s_nfailed(0);
 
+    int timeout_ms = 0;
+    int rc = qvi_discovery_timeout_from_env(timeout_ms);
+    if (qvi_unlikely(rc != QV_SUCCESS)) {
+        qvi_log_error("{}", timeout_env_ers(QVI_ENV_DISCOVERY_TIMEOUT));
+        return QV_ERR_ENV;
+    }
+
+    const uint64_t nfailed = s_nfailed.load();
     std::lock_guard<std::mutex> guard(s_mutex);
     if (s_have_port) {
         portno = s_cached_port;
         return QV_SUCCESS;
     }
+    if (s_nfailed.load() != nfailed) return QV_ERR_NOT_FOUND;
 
-    int rc = QV_SUCCESS;
+    namespace sc = std::chrono;
+    const auto start = sc::steady_clock::now();
     // If this fails, envport is set to QVI_COMM_PORT_UNSET.
     int envport = qvi_port_from_env();
     // A connection port is requested via environment variable.
     if (envport != QVI_PORT_UNSET) {
-        rc = qvi_session_discover(1024, envport);
+        rc = qvi_session_discover(timeout_ms, envport);
         // Found it!
         if (rc == QV_SUCCESS) {
             portno = envport;
@@ -356,12 +401,24 @@ qvi_rmi_client::discover(
             return rc;
         }
     }
-    // Try to discover an arbitrary, active session.
-    rc = qvi_session_discover(1024, portno);
+    // Try to discover an arbitrary, active session. Both attempts share one
+    // timeout, so use only the time that is left.
+    int left_ms = timeout_ms;
+    if (envport != QVI_PORT_UNSET && timeout_ms > 0) {
+        const int64_t used = sc::duration_cast<sc::milliseconds>(
+            sc::steady_clock::now() - start
+        ).count();
+        // The result is in [0, timeout_ms], so it fits in an int.
+        left_ms = static_cast<int>(std::max<int64_t>(0, timeout_ms - used));
+    }
+    rc = qvi_session_discover(left_ms, portno);
     if (rc == QV_SUCCESS) {
         s_cached_port = portno;
         s_have_port = true;
+        return rc;
     }
+    ++s_nfailed;
+    qvi_log_error("{}", qvi_rmi_discovery_ers(envport, timeout_ms));
     return rc;
 }
 
@@ -371,6 +428,12 @@ qvi_rmi_client::connect(
     const std::string &url,
     const int portno
 ) {
+    // Get the RPC reply timeout first, so that a bad value allocates nothing.
+    int rc = qvi_rpc_timeout_from_env(m_rpc_timeout_ms);
+    if (qvi_unlikely(rc != QV_SUCCESS)) {
+        qvi_log_error("{}", timeout_env_ers(QVI_ENV_RPC_TIMEOUT));
+        return QV_ERR_ENV;
+    }
     // Create a new ZMQ context.
     m_zctx = zmq_ctx_new();
     if (qvi_unlikely(!m_zctx)) return QV_ERR_UNAVAILABLE;
@@ -380,15 +443,15 @@ qvi_rmi_client::connect(
     // Note: ZMQ_CONNECT_TIMEOUT doesn't seem to have an appreciable effect.
     int zrc = zsocket_connect(m_zsock, url.c_str());
     if (qvi_unlikely(zrc != 0)) {
-        const int eno = errno;
-        zerr_msg("zsocket_connect() failed", eno);
+        // zsocket_connect() already closed the socket and logged the error.
+        m_zsock = nullptr;
         return QV_ERR_UNAVAILABLE;
     }
-    // To avoid hangs in faulty connections, set a timeout
-    // before initiating the first client/server exchange.
-    const int timeout_in_ms = 5000;
+    // To avoid hangs in faulty connections, set a receive timeout before the
+    // first client/server exchange. It applies to every RPC reply for the life
+    // of the connection.
     zrc = zmq_setsockopt(
-        m_zsock, ZMQ_RCVTIMEO, &timeout_in_ms, sizeof(timeout_in_ms)
+        m_zsock, ZMQ_RCVTIMEO, &m_rpc_timeout_ms, sizeof(m_rpc_timeout_ms)
     );
     if (qvi_unlikely(zrc != 0)) {
         const int eno = errno;
@@ -401,7 +464,7 @@ qvi_rmi_client::connect(
         hwloc_flags = QVI_HWLOC_FLAG_TOPO_NO_SMT;
     }
     std::string hwtopo_path;
-    int rc = m_hello(QVI_0xVERSION, hwloc_flags, hwtopo_path);
+    rc = m_hello(QVI_0xVERSION, hwloc_flags, hwtopo_path);
     if (qvi_unlikely(rc != QV_SUCCESS)) {
         return rc;
     }
@@ -434,11 +497,26 @@ qvi_rmi_client::m_recv_msg(
         zerr_msg("zmq_msg_init() failed", eno);
         return QV_ERR_RPC;
     }
-    // Block until a message is available to be received from socket.
+    // Block until a message is available to be received from socket, or
+    // until the RPC reply timeout expires.
     rc = zmq_msg_recv(mrx, m_zsock, 0);
     if (qvi_unlikely(rc == -1)) {
         const int eno = errno;
-        zerr_msg("zmq_msg_recv() failed", eno);
+        if (eno == EAGAIN) {
+            qvi_log_error(
+                "{}", qvi_sbanner(
+                    "No reply from " + QVI_DAEMON_NAME + " within " +
+                    std::to_string(m_rpc_timeout_ms / 1000) + " s. Ensure "
+                    "it is running, or set " + QVI_ENV_RPC_TIMEOUT +
+                    " (seconds; <= 0 disables the timeout).", qvi_maxolen
+                )
+            );
+        }
+        else {
+            zerr_msg("zmq_msg_recv() failed", eno);
+        }
+        // The REQ socket still waits for this reply, so it cannot send again.
+        m_rpc_failed = true;
         qvrc = QV_ERR_RPC;
     }
 
@@ -473,6 +551,13 @@ qvi_rmi_client::rpc_req(
     qvi_rmi_rpc_fid_t fid,
     Types &&...args
 ) const {
+    // A previous reply never arrived, so the socket cannot send.
+    if (qvi_unlikely(m_rpc_failed)) {
+        qvi_log_error(
+            "RPC (FID {}) not sent: an earlier RPC got no reply.", fid
+        );
+        return QV_ERR_RPC;
+    }
     qvi_bbuff *bbuff = nullptr;
     const int rc = rpc_pack(&bbuff, fid, std::forward<Types>(args)...);
     if (qvi_unlikely(rc != QV_SUCCESS)) {
@@ -1248,13 +1333,25 @@ qvi_rmi_conn_env_ers(void)
 }
 
 std::string
-qvi_rmi_discovery_ers(void)
-{
+qvi_rmi_discovery_ers(
+    int envport,
+    int timeout_ms
+) {
     const std::string tids = std::to_string(qvi_gettid());
+    const bool have_port = (envport != QVI_PORT_UNSET);
+    const std::string ports = have_port ? std::to_string(envport) : "PORT";
+    const std::string where = have_port ?
+        " on port " + ports + " (" + QVI_ENV_PORT + ")" : "";
 
     return qvi_sbanner(
-        "A client could not determine its connection "
-        "information. PID: " + tids + "", qvi_maxolen
+        "A client (PID=" + tids + ") found no running " + QVI_DAEMON_NAME +
+        where + " within " + std::to_string(timeout_ms / 1000) + " s. "
+        "Start " + QVI_DAEMON_NAME + " before the application, for example: " +
+        QVI_DAEMON_NAME + " --port " + ports + ". For MPI applications, put " +
+        QVI_DAEMON_NAME + " in your PATH so that it can start automatically. "
+        "To wait longer for a daemon to start, set " +
+        QVI_ENV_DISCOVERY_TIMEOUT + " (seconds; <= 0 waits forever).",
+        qvi_maxolen
     );
 }
 

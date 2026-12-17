@@ -250,6 +250,61 @@ qvi_port_from_env(void)
     return qvi_stoi(std::string(ports));
 }
 
+/**
+ * Gets a timeout in milliseconds from an environment variable that holds an
+ * integer number of seconds. See qvi_rpc_timeout_from_env() for the rules.
+ */
+static int
+timeout_from_env(
+    const std::string &varname,
+    int default_s,
+    int &timeout_ms
+) {
+    const cstr_t tos = getenv(varname.c_str());
+    if (!tos) {
+        timeout_ms = default_s * 1000;
+        return QV_SUCCESS;
+    }
+    // Parse strictly: the whole string must be a base-10 integer. Unlike
+    // std::stoi, std::from_chars rejects leading whitespace and a leading '+',
+    // and we reject trailing characters such as "5s" or "1.5".
+    const cstr_t end = tos + strlen(tos);
+    long long secs = 0;
+    const auto [ptr, ec] = std::from_chars(tos, end, secs);
+    if (qvi_unlikely(ec != std::errc() || ptr != end || ptr == tos)) {
+        return QV_ERR_ENV;
+    }
+    if (secs <= 0) {
+        timeout_ms = -1;
+        return QV_SUCCESS;
+    }
+    // ZMQ takes the timeout as an int number of milliseconds. Check the bound
+    // before the multiplication so that it cannot overflow.
+    if (qvi_unlikely(secs > INT_MAX / 1000)) {
+        return QV_ERR_ENV;
+    }
+    timeout_ms = static_cast<int>(secs) * 1000;
+    return QV_SUCCESS;
+}
+
+int
+qvi_rpc_timeout_from_env(
+    int &timeout_ms
+) {
+    return timeout_from_env(
+        QVI_ENV_RPC_TIMEOUT, QVI_RPC_TIMEOUT_DEFAULT_S, timeout_ms
+    );
+}
+
+int
+qvi_discovery_timeout_from_env(
+    int &timeout_ms
+) {
+    return timeout_from_env(
+        QVI_ENV_DISCOVERY_TIMEOUT, QVI_DISCOVERY_TIMEOUT_DEFAULT_S, timeout_ms
+    );
+}
+
 uint64_t
 qvi_cantor_pairing(
     uint_t a,
@@ -260,41 +315,47 @@ qvi_cantor_pairing(
 }
 
 /**
- * Attempts discovery until success or max delay is reached.
+ * Attempts discovery until success or until timeout_ms expires. A timeout_ms
+ * of 0 makes one attempt. A timeout_ms < 0 retries until success.
  */
 static int
 discover_with_backoff(
     std::function<int(int &)> discover_fn,
     int &portno,
-    uint_t max_delay_in_ms
+    int timeout_ms
 ) {
     namespace sc = std::chrono;
+    // The delay between attempts doubles up to this cap. The cap lets a long
+    // wait find a daemon soon after it starts.
+    static constexpr sc::milliseconds max_delay(1000);
 
-    int rc = QV_SUCCESS;
-
-    const uint_t start_delay = 1;
-    if (max_delay_in_ms < start_delay) {
-        max_delay_in_ms = start_delay;
-    }
+    const bool forever = (timeout_ms < 0);
+    const auto deadline = sc::steady_clock::now() +
+                          sc::milliseconds(forever ? 0 : timeout_ms);
     // Initial delay.
-    sc::milliseconds cur_delay(start_delay);
-    const sc::milliseconds max_delay(max_delay_in_ms);
+    sc::milliseconds cur_delay(1);
     // Jitter random number generator.
     std::mt19937 jitter_rng(std::random_device{}());
 
     while (true) {
-        rc = discover_fn(portno);
+        const int rc = discover_fn(portno);
         if (rc == QV_SUCCESS) return rc;
-
-        if (cur_delay >= max_delay) break;
         // Calculate jitter: e.g., 0% to 50% of current_delay.
         std::uniform_int_distribution<int> jdist(0, cur_delay.count() / 2);
-        const sc::milliseconds jitter = sc::milliseconds(jdist(jitter_rng));
-        std::this_thread::sleep_for(cur_delay + jitter);
+        sc::milliseconds delay = cur_delay + sc::milliseconds(jdist(jitter_rng));
+        if (!forever) {
+            const auto now = sc::steady_clock::now();
+            if (now >= deadline) return rc;
+            // Do not sleep past the deadline. The loop makes one last attempt
+            // at the deadline.
+            delay = std::min(
+                delay, sc::ceil<sc::milliseconds>(deadline - now)
+            );
+        }
+        std::this_thread::sleep_for(delay);
         // Double the delay for the next attempt, up to max_delay.
         cur_delay = std::min(cur_delay * 2, max_delay);
     }
-    return rc;
 }
 
 static int
@@ -373,12 +434,12 @@ discover_impl(
 
 int
 qvi_session_discover(
-    uint_t max_timeout_in_ms,
+    int timeout_ms,
     int &portno
 ) {
     // Account for potential delays in publishing session
     // information between server startup and client discovery.
-    return discover_with_backoff(discover_impl, portno, max_timeout_in_ms);
+    return discover_with_backoff(discover_impl, portno, timeout_ms);
 }
 
 int

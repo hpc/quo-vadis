@@ -42,7 +42,8 @@ qvi_task::m_connect_to_server(
     int portno = QVI_PORT_UNSET;
     int rc = qvi_rmi_client::discover(portno);
     if (qvi_unlikely(rc != QV_SUCCESS)) {
-        qvi_log_error("{}", qvi_rmi_discovery_ers());
+        // discover() already logged the cause.
+        if (rc == QV_ERR_ENV) return rc;
         return QV_ERR_UNAVAILABLE;
     }
 
@@ -55,6 +56,8 @@ qvi_task::m_connect_to_server(
 
     rc = m_rmi.connect(flags, url, portno);
     if (qvi_unlikely(rc != QV_SUCCESS)) {
+        // The specific cause was already logged by connect().
+        if (rc == QV_ERR_ENV) return rc;
         const std::string tids = std::to_string(qvi_gettid());
         std::string msg;
         switch (rc) {
