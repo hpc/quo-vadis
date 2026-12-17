@@ -203,6 +203,42 @@ add_test(
 
 ################################################################################
 ################################################################################
+add_executable(
+    test-rpc-timeout
+    test-rpc-timeout.cc
+)
+
+target_link_libraries(
+    test-rpc-timeout
+    quo-vadis
+)
+
+# Uses an inline server on port 55993.
+add_test(
+    rpc-timeout
+    test-rpc-timeout
+)
+
+################################################################################
+################################################################################
+add_executable(
+    test-discovery-timeout
+    test-discovery-timeout.cc
+)
+
+target_link_libraries(
+    test-discovery-timeout
+    quo-vadis
+)
+
+# Looks for a daemon on port 55992, which no test uses.
+add_test(
+    discovery-timeout
+    test-discovery-timeout
+)
+
+################################################################################
+################################################################################
 if(MPI_FOUND)
     add_executable(
         test-mpi-install
@@ -276,6 +312,8 @@ set_tests_properties(
     hwloc
     rmi
     rmi-server
+    rpc-timeout
+    discovery-timeout
     map
     bbuff
     PROPERTIES

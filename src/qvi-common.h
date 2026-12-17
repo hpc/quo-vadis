@@ -48,6 +48,7 @@
 #include "qvi-log.h"
 #include <algorithm>
 #include <atomic>
+#include <charconv>
 #include <chrono>
 #include <csignal>
 #include <filesystem>
@@ -92,6 +93,14 @@ static const std::string QVI_ENV_TMPDIR = "QV_TMPDIR";
 static const std::string QVI_ENV_VEXCEPT = "QV_VEXCEPT";
 /** Verbose mapping environment variable name. */
 static const std::string QVI_ENV_VMAP = "QV_VMAP";
+/** RPC reply timeout (in seconds) environment variable name. */
+static const std::string QVI_ENV_RPC_TIMEOUT = "QV_RPC_TIMEOUT";
+/** Default RPC reply timeout in seconds. */
+const int QVI_RPC_TIMEOUT_DEFAULT_S = 20;
+/** Daemon discovery timeout (in seconds) environment variable name. */
+static const std::string QVI_ENV_DISCOVERY_TIMEOUT = "QV_DISCOVERY_TIMEOUT";
+/** Default daemon discovery timeout in seconds. */
+const int QVI_DISCOVERY_TIMEOUT_DEFAULT_S = 5;
 
 /**
  * Quo Vadis runtime error.

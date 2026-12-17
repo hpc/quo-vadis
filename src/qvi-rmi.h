@@ -248,6 +248,13 @@ private:
     void *m_zsock = nullptr;
     /** Flag indicating whether client is connected to server. */
     bool m_connected = false;
+    /** RPC reply timeout in milliseconds (-1 means no timeout). */
+    int m_rpc_timeout_ms = QVI_RPC_TIMEOUT_DEFAULT_S * 1000;
+    /**
+     * Set when a receive fails. A ZMQ_REQ socket that did not get its reply
+     * cannot send again, so later RPCs fail without using the socket.
+     */
+    mutable bool m_rpc_failed = false;
     /** Receives messages. */
     int
     m_recv_msg(
@@ -369,10 +376,16 @@ std::string
 qvi_rmi_conn_env_ers(void);
 
 /**
+ * Returns the message for a client that found no running daemon.
  *
+ * @param[in] envport The port from QV_PORT, or QVI_PORT_UNSET.
+ * @param[in] timeout_ms The discovery timeout that expired, in milliseconds.
  */
 std::string
-qvi_rmi_discovery_ers(void);
+qvi_rmi_discovery_ers(
+    int envport,
+    int timeout_ms
+);
 
 #endif
 
