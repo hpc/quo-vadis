@@ -185,17 +185,29 @@ zsock_send_bbuff(
     qvi_bbuff *bbuff,
     int *bsent
 ) {
-    const int buff_size = bbuff->size();
-    *bsent = zmq_send(zsock, bbuff->data(), buff_size, 0);
-    const int eno = errno;
+    int qvrc = QV_SUCCESS;
+    const size_t buff_size = bbuff->size();
+    // zmq_send() returns the number of bytes sent as an int, so it cannot
+    // report the size of a larger message.
+    if (qvi_unlikely(buff_size > static_cast<size_t>(INT_MAX))) {
+        qvi_log_error("RPC message too large ({} B).", buff_size);
+        *bsent = 0;
+        qvrc = QV_ERR_RPC;
+    }
+    else {
+        *bsent = zmq_send(zsock, bbuff->data(), buff_size, 0);
+        if (qvi_unlikely(
+            *bsent < 0 || static_cast<size_t>(*bsent) != buff_size
+        )) {
+            const int eno = errno;
+            zerr_msg("zmq_send() truncated", eno);
+            qvrc = QV_ERR_RPC;
+        }
+    }
     // zmq_send() copies the data, so free the buffer on every path. This
     // function takes ownership of bbuff.
     qvi_delete(&bbuff);
-    if (qvi_unlikely(*bsent != buff_size)) {
-        zerr_msg("zmq_send() truncated", eno);
-        return QV_ERR_RPC;
-    }
-    return QV_SUCCESS;
+    return qvrc;
 }
 
 int
@@ -1242,13 +1254,14 @@ int
 qvi_rmi_server::m_enter_main_server_loop(void)
 {
     int rc, bsent;
-    int bsentt = 0;
+    // A long-lived daemon can send more than INT_MAX bytes in total.
+    size_t bsentt = 0;
     zmq_msg_t mrx;
     do {
         rc = m_recv_msg(&mrx);
         if (qvi_unlikely(rc != QV_SUCCESS)) break;
         rc = m_rpc_dispatch(m_zsock, &mrx, &bsent);
-        if (qvi_likely(rc == QV_SUCCESS)) bsentt += bsent;
+        if (qvi_likely(rc == QV_SUCCESS)) bsentt += static_cast<size_t>(bsent);
         else break;
     } while(true);
 
